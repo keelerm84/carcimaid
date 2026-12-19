@@ -19,8 +19,15 @@ use std::process::Command;
 /// `BaseDiagramConfig`), so it is set for every diagram type in the corpus —
 /// mermaid merges config leniently, so keys for types that ignore it are
 /// harmless. `htmlLabels: false` is set for the label-bearing graph types.
+///
+/// `handDrawnSeed: 1` makes the `handDrawn` look reproducible. mermaid's
+/// default seed (0) hands rough.js `Math.random()`, so every render moved the
+/// sketch strokes, and with them the diagram's bounding box, a little. That
+/// made the diff count of a hand-drawn case wobble between runs, which the
+/// compliance baseline can't tolerate. 1 is the seed carcimaid's roughr uses.
 const MERMAID_CONFIG: &str = r#"{
   "htmlLabels": false,
+  "handDrawnSeed": 1,
   "securityLevel": "loose",
   "flowchart": { "htmlLabels": false, "useMaxWidth": false },
   "sequence": { "useMaxWidth": false },
@@ -45,6 +52,16 @@ const MERMAID_CONFIG: &str = r#"{
   "radar": { "useMaxWidth": false }
 }"#;
 
+/// The pinned mermaid-cli image the oracle runs.
+///
+/// carcimaid targets mermaid **11.15.0**; the corpus, the layout ports and the
+/// renderer are all matched against that release. Pinning the tag (rather than
+/// `:latest`) keeps the reference stable: mermaid 12 changed the defaults (ELK
+/// layout for flowcharts, the `neo` look with drop shadows), and a floating tag
+/// silently swapped every reference SVG under us. Bump this deliberately, with
+/// the matching baseline (`compliance-baseline.tsv`) regenerated alongside.
+pub const ORACLE_IMAGE: &str = "docker.io/minlag/mermaid-cli:11.15.0";
+
 /// Configuration for invoking the oracle.
 #[derive(Debug, Clone)]
 pub struct Oracle {
@@ -59,7 +76,7 @@ impl Default for Oracle {
         Oracle {
             runtime: "docker".to_string(),
             // Fully qualified so podman's short-name resolution does not fail.
-            image: "docker.io/minlag/mermaid-cli:latest".to_string(),
+            image: ORACLE_IMAGE.to_string(),
         }
     }
 }
