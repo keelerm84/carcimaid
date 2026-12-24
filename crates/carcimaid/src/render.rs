@@ -88,6 +88,38 @@ const TITLE_MARGIN: f64 = 8.0;
 
 /// Render a laid-out diagram to an SVG document string.
 pub fn to_svg(diagram: &LaidOut, background: &Background) -> String {
+    render(diagram, background, false)
+}
+
+/// [`to_svg`], changed where librsvg would draw mermaid's SVG wrong. See
+/// [`crate::RenderOptions::librsvg`].
+pub fn to_librsvg_svg(diagram: &LaidOut, background: &Background) -> String {
+    plain_dash_arrays(&render(diagram, background, true))
+}
+
+/// `svg` without `!important` on its `stroke-dasharray` declarations: librsvg
+/// ignores the whole declaration otherwise. The animated edges' rule (`9,5`)
+/// keeps it, as it would lose to a later rule without.
+fn plain_dash_arrays(svg: &str) -> String {
+    const NAME: &str = "stroke-dasharray:";
+    let mut out = String::with_capacity(svg.len());
+    let mut rest = svg;
+    while let Some(i) = rest.find(NAME) {
+        let (head, tail) = rest.split_at(i + NAME.len());
+        out.push_str(head);
+        let end = tail.find([';', '}', '"', '<']).unwrap_or(tail.len());
+        let value = &tail[..end];
+        match value.trim_end().strip_suffix("!important") {
+            Some(v) if v != "9,5" => out.push_str(v.trim_end()),
+            _ => out.push_str(value),
+        }
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn render(diagram: &LaidOut, background: &Background, librsvg: bool) -> String {
     match diagram {
         LaidOut::Flowchart(f) => flowchart_svg(f, background),
         LaidOut::Sequence(s) => sequence::to_svg(s, background),
@@ -102,14 +134,14 @@ pub fn to_svg(diagram: &LaidOut, background: &Background) -> String {
         LaidOut::Treemap(t) => treemap::to_svg(t, background),
         LaidOut::Mindmap(m) => mindmap::to_svg(m, background),
         LaidOut::Architecture(a) => architecture::to_svg(a, background),
-        LaidOut::Timeline(t) => timeline::to_svg(t, background),
+        LaidOut::Timeline(t) => timeline::to_svg(t, background, librsvg),
         LaidOut::Quadrant(q) => quadrant::to_svg(q, background),
         LaidOut::Radar(r) => radar::to_svg(r, background),
         LaidOut::Pie(p) => pie::to_svg(p, background),
         LaidOut::Kanban(k) => kanban::to_svg(k, background),
-        LaidOut::Sankey(d) => sankey::to_svg(d, background),
-        LaidOut::Journey(j) => journey::to_svg(j, background),
-        LaidOut::C4(c) => c4::to_svg(c, background),
+        LaidOut::Sankey(d) => sankey::to_svg(d, background, librsvg),
+        LaidOut::Journey(j) => journey::to_svg(j, background, librsvg),
+        LaidOut::C4(c) => c4::to_svg(c, background, librsvg),
         LaidOut::Packet(p) => packet::to_svg(p, background),
         LaidOut::Zenuml(z) => zenuml::to_svg(z, background),
     }
@@ -3612,6 +3644,7 @@ fn escape_attr(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::plain_dash_arrays;
     use crate::{render_to_svg, render_to_svg_with, Background, RenderOptions, Theme};
 
     fn with_bg(src: &str, background: Background) -> String {
@@ -3781,6 +3814,70 @@ mod tests {
         // default-theme purple.
         assert!(dark.contains("#1f2020"));
         assert!(!dark.contains("#9370DB"));
+    }
+
+    fn for_librsvg(src: &str) -> String {
+        let options = RenderOptions {
+            librsvg: true,
+            ..Default::default()
+        };
+        render_to_svg_with(src, &options).unwrap()
+    }
+
+    #[test]
+    fn librsvg_option_writes_journey_labels_as_text() {
+        let src = "%%{init: {\"theme\": \"dark\"}}%%\njourney\n section Go to work\n  Make a very long pot of tea: 5: Me";
+        assert!(render_to_svg(src).unwrap().contains("<foreignObject"));
+        let svg = for_librsvg(src);
+        assert!(!svg.contains("<foreignObject") && !svg.contains("<switch"));
+        // In the label colour, not the box's, which their class gives them.
+        assert!(svg.contains("fill: #ccc;\"><tspan x=\"225\" dy=\"0\">Go to work</tspan>"));
+        // Wrapped to the box, as HTML is.
+        assert!(svg.contains(">Make a very long</tspan>"));
+        assert!(svg.contains(">pot of tea</tspan>"));
+    }
+
+    #[test]
+    fn librsvg_option_writes_c4_labels_as_text() {
+        let src =
+            "%%{init: {\"c4\": {\"textPlacement\": \"fo\"}}}%%\nC4Context\n Person(a, \"Ann\")";
+        assert!(render_to_svg(src).unwrap().contains("<foreignObject"));
+        let svg = for_librsvg(src);
+        assert!(!svg.contains("<foreignObject") && !svg.contains("<switch"));
+        assert!(svg.contains(">Ann</tspan>"));
+    }
+
+    #[test]
+    fn librsvg_option_offsets_timeline_rows_once() {
+        let src = "timeline\n 2002 : one";
+        let text = "alignment-baseline=\"middle\" dominant-baseline=\"middle\" text-anchor=\"middle\"><tspan x=\"0\" dy=\"1em\">2002";
+        assert!(render_to_svg(src)
+            .unwrap()
+            .contains(&format!("<text dy=\"1em\" {text}")));
+        assert!(for_librsvg(src).contains(&format!("<text {text}")));
+    }
+
+    #[test]
+    fn librsvg_option_keeps_sankey_labels_on_one_line() {
+        let src = "sankey\na,b,10\n";
+        assert!(render_to_svg(src).unwrap().contains(">a\n10</text>"));
+        assert!(for_librsvg(src).contains(">a 10</text>"));
+    }
+
+    #[test]
+    fn librsvg_option_keeps_dashes() {
+        let src = "flowchart TD\n A:::d --> B\n classDef d stroke-dasharray:5 5,stroke:red";
+        assert!(render_to_svg(src)
+            .unwrap()
+            .contains("stroke-dasharray:5 5 !important"));
+        let svg = for_librsvg(src);
+        assert!(!svg.contains("stroke-dasharray:5 5 !important"));
+        assert!(svg.contains("stroke-dasharray:5 5"));
+        assert!(svg.contains("stroke:red !important"));
+        assert_eq!(
+            plain_dash_arrays("a{stroke-dasharray:9,5!important;}b{stroke-dasharray:2!important}"),
+            "a{stroke-dasharray:9,5!important;}b{stroke-dasharray:2}"
+        );
     }
 
     /// Labels split into a tspan per word keep the spaces outside of the
