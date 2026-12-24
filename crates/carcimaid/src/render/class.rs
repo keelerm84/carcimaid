@@ -658,15 +658,13 @@ fn render_row(s: &mut String, row: &ClassRow, bold: bool, color: Option<&str>) {
         r#"<tspan class="text-outer-tspan row" x="0" y="-0.1em" dy="1.1em"{weight_outer}{tstyle}>"#,
     );
     for (j, word) in row.text.split(' ').enumerate() {
-        let text = if j == 0 {
-            word.to_string()
-        } else {
-            format!(" {word}")
-        };
+        if j > 0 {
+            s.push(' ');
+        }
         let _ = write!(
             s,
             r#"<tspan font-style="normal" class="text-inner-tspan" font-weight="{weight_inner}"{tstyle}>{}</tspan>"#,
-            escape(&text),
+            escape(word),
         );
     }
     s.push_str("</tspan></text></g></g>");

@@ -3364,8 +3364,10 @@ fn render_edge_label(s: &mut String, edge: &PlacedEdge, nodes: &[PlacedNode]) {
 
 /// Emit mermaid's nested label structure: a `<text>` containing one
 /// `<tspan.text-outer-tspan.row>` per wrapped line, each holding one
-/// `<tspan.text-inner-tspan>` per word (the first word of a row has no leading
-/// space, the rest are ` word`). With `label = None` a single empty row is
+/// `<tspan.text-inner-tspan>` per word. mermaid starts every word but the first
+/// with its space (` word`); we write the space between the tspans instead (as
+/// do the other renderers with such labels), because librsvg drops spaces at
+/// either end of a tspan and would run the words together. With `label = None` a single empty row is
 /// emitted (mermaid's shape for an unlabelled edge). `anchor` adds
 /// `text-anchor="middle"` (edge labels) on the `<text>` and each row.
 fn render_text(s: &mut String, label: Option<&str>, anchor: bool, style: &str) {
@@ -3407,15 +3409,13 @@ fn render_text_lines(s: &mut String, lines: &[Vec<String>], anchor: bool, style:
                 r#"<tspan class="text-outer-tspan row" x="0" y="{y}em" dy="1.1em"{ta}>"#,
             );
             for (j, word) in words.iter().enumerate() {
-                let text = if j == 0 {
-                    word.clone()
-                } else {
-                    format!(" {word}")
-                };
+                if j > 0 {
+                    s.push(' ');
+                }
                 let _ = write!(
                     s,
                     r#"<tspan font-style="normal" class="text-inner-tspan" font-weight="normal">{}</tspan>"#,
-                    escape(&text),
+                    escape(word),
                 );
             }
             s.push_str("</tspan>");
@@ -3781,6 +3781,30 @@ mod tests {
         // default-theme purple.
         assert!(dark.contains("#1f2020"));
         assert!(!dark.contains("#9370DB"));
+    }
+
+    /// Labels split into a tspan per word keep the spaces outside of the
+    /// tspans, where librsvg does not drop them.
+    #[test]
+    fn words_are_separated_between_tspans() {
+        for src in [
+            "flowchart TD\n A[Start here] -->|go on| B[End now]",
+            "flowchart LR\n subgraph s [Start here]\n  A\n end",
+            "stateDiagram-v2\n A: Start here",
+            "classDiagram\n class A {\n  Start here\n }",
+            "erDiagram\n A ||--o{ B : \"Start here\"",
+            "requirementDiagram\n requirement r {\n  id: 1\n  text: Start here\n }",
+            "mindmap\n root(Start here)",
+            "kanban\n todo[Start here]",
+            "block-beta\n a[\"Start here\"]",
+        ] {
+            let svg = render_to_svg(src).unwrap();
+            assert!(svg.contains(">Start</tspan> <tspan"), "{src}\n{svg}");
+            for word in svg.split("class=\"text-inner-tspan\"").skip(1) {
+                let text = &word[word.find('>').unwrap() + 1..word.find('<').unwrap()];
+                assert_eq!(text, text.trim(), "{src}");
+            }
+        }
     }
 
     #[test]
