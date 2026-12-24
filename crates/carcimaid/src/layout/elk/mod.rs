@@ -440,7 +440,7 @@ fn bfs_clusters(chart: &Flowchart) -> Vec<usize> {
 
 /// mermaid's edge-label box: text plus 2px padding each side; one 23px line,
 /// growing by a line step per wrapped line.
-fn label_size(label: &str) -> (f64, f64) {
+pub(super) fn label_size(label: &str) -> (f64, f64) {
     let lines = crate::text::wrap_label(label, crate::text::WRAP_WIDTH, super::FONT_SIZE);
     let w = lines
         .iter()

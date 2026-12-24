@@ -837,12 +837,7 @@ fn layout_flowchart(chart: &Flowchart) -> LaidOutFlowchart {
         chart,
         &sizes,
         &SizedLayout {
-            label_size: &|l: &str| {
-                (
-                    crate::text::measure_width(l, FONT_SIZE),
-                    crate::text::line_height(FONT_SIZE),
-                )
-            },
+            label_size: &elk::label_size,
             extracted_shift: &|_| (0.0, 0.0),
             extracted_size: &|_, w, h| (w, h),
             center_labels: false,
@@ -1200,6 +1195,17 @@ mod tests {
             LaidOut::Flowchart(f) => f,
             _ => unreachable!("expected a flowchart"),
         }
+    }
+
+    #[test]
+    fn edge_labels_reserve_their_whole_box() {
+        // The heights mermaid gives these: a label takes its 23px background,
+        // and more when it wraps.
+        let height = |label: &str| {
+            flowchart(&format!("flowchart TD\n A[Start] -->|{label}| B[Stop]")).height
+        };
+        assert_eq!(height("yes"), 187.0);
+        assert!((height("a label that is long enough to need two lines") - 222.2).abs() < 0.01);
     }
 
     #[test]
