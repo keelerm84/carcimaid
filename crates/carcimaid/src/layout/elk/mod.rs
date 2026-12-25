@@ -39,8 +39,6 @@ const TITLE_GAP: f64 = 5.0;
 const EXT_PORT_OFFSET: f64 = 7.5;
 /// mermaid's viewBox padding around the diagram's bounding box.
 const VIEW_PADDING: f64 = 8.0;
-/// mermaid's subgraph `padding`, used to widen a cluster to fit its title.
-const CLUSTER_PADDING: f64 = 8.0;
 /// Corner radius of mermaid's `rounded` edge curve.
 const CORNER_RADIUS: f64 = 5.0;
 
@@ -259,7 +257,7 @@ impl<'a> Ctx<'a> {
                 .then(|| e.label.as_deref().filter(|l| !l.is_empty()))
                 .flatten()
                 .map(|l| {
-                    let (w, h) = super::edge_label_size(l);
+                    let (w, h) = super::edge_label_size(l, e.markdown);
                     to_int(w, h)
                 });
             edges.push(InEdge {
@@ -291,11 +289,11 @@ impl<'a> Ctx<'a> {
         // Padding (absolute sides) mapped onto the internal frame.
         let top = match g {
             Some(s) => {
-                let title = &chart.subgraphs[s].title;
-                if title.is_empty() {
+                let sg = &chart.subgraphs[s];
+                if sg.title.is_empty() {
                     PADDING
                 } else {
-                    PADDING + title_height(title) + TITLE_GAP
+                    PADDING + title_height(sg) + TITLE_GAP
                 }
             }
             None => PADDING,
@@ -439,16 +437,16 @@ fn bfs_clusters(chart: &Flowchart) -> Vec<usize> {
 }
 
 /// The height mermaid reports to ELK for a subgraph title (`bbox.height - 2`).
-fn title_height(title: &str) -> f64 {
-    let lines = crate::text::wrap_label(title, crate::text::WRAP_WIDTH, super::FONT_SIZE);
-    19.0 + (lines.len().max(1) as f64 - 1.0) * super::LINE_SPACING - 2.0
+fn title_height(sg: &crate::ir::Subgraph) -> f64 {
+    title_label(sg).height.max(19.0) - 2.0
 }
 
-fn title_width(title: &str) -> f64 {
-    crate::text::wrap_label(title, crate::text::WRAP_WIDTH, super::FONT_SIZE)
-        .iter()
-        .map(|l| crate::text::line_width(l, super::FONT_SIZE))
-        .fold(0.0_f64, f64::max)
+fn title_width(sg: &crate::ir::Subgraph) -> f64 {
+    title_label(sg).width
+}
+
+fn title_label(sg: &crate::ir::Subgraph) -> super::er::Label {
+    crate::label::label(&sg.title, sg.markdown, crate::label::WRAP)
 }
 
 /// Internal (left-to-right) point inside a box of internal size `bx` to the
@@ -512,7 +510,7 @@ pub(super) fn layout_flowchart(chart: &Flowchart) -> LaidOutFlowchart {
         .map(|&(s, x, y, w, h)| {
             cluster_box.insert(s, (x, y, w, h));
             // mermaid widens the drawn rect (about its ELK centre) to fit the title.
-            let drawn = w.max(title_width(&chart.subgraphs[s].title) + CLUSTER_PADDING);
+            let drawn = w.max(title_width(&chart.subgraphs[s]) + super::CLUSTER_PADDING);
             let mut c =
                 super::placed_cluster(chart, s, x + w / 2.0, y + h / 2.0, drawn, h, order[s]);
             c.extracted = false;
@@ -548,7 +546,7 @@ pub(super) fn layout_flowchart(chart: &Flowchart) -> LaidOutFlowchart {
                 Item::Node(n) => Shape::Node(&nodes[node_at[n]]),
                 Item::Cluster(s) => {
                     let (x, y, w, h) = cluster_box[&s];
-                    let gw = w.max(title_width(&chart.subgraphs[s].title) + CLUSTER_PADDING);
+                    let gw = w.max(title_width(&chart.subgraphs[s]) + super::CLUSTER_PADDING);
                     Shape::Group(Rect {
                         x: x + w / 2.0,
                         y: y + h / 2.0,
@@ -561,7 +559,7 @@ pub(super) fn layout_flowchart(chart: &Flowchart) -> LaidOutFlowchart {
         let points = cut_endpoints(bounds(e.from), bounds(e.to), route);
         let label_pos = match (&e.label, labels.get(&i)) {
             (Some(l), Some(&(lx, ly))) if !l.is_empty() => {
-                let (lw, lh) = super::edge_label_size(l);
+                let (lw, lh) = super::edge_label_size(l, e.markdown);
                 let at = (lx + lw / 2.0, ly + lh / 2.0);
                 // mermaid moves the label to the path midpoint when the point
                 // halfway along the point list doesn't appear in the path data.
@@ -605,6 +603,10 @@ pub(super) fn layout_flowchart(chart: &Flowchart) -> LaidOutFlowchart {
         };
         bb.add(n.cx + x0, n.cy + y0);
         bb.add(n.cx + x1, n.cy + y1);
+        if let Some((x0, y0, x1, y1)) = crate::render::label_bounds(n) {
+            bb.add(n.cx + x0, n.cy + y0);
+            bb.add(n.cx + x1, n.cy + y1);
+        }
     }
     for c in &clusters {
         bb.add(c.cx - c.width / 2.0, c.cy - c.height / 2.0);
@@ -616,7 +618,7 @@ pub(super) fn layout_flowchart(chart: &Flowchart) -> LaidOutFlowchart {
             bb.add(x, y);
         }
         if let (Some(l), Some((x, y))) = (&e.label, e.label_pos) {
-            let (lw, lh) = super::edge_label_size(l);
+            let (lw, lh) = super::edge_label_size(l, e.markdown);
             bb.add(x - lw / 2.0, y - lh / 2.0);
             bb.add(x + lw / 2.0, y + lh / 2.0);
             any_label = true;
