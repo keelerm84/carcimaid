@@ -99,7 +99,9 @@ pub fn to_librsvg_svg(diagram: &LaidOut, background: &Background) -> String {
 
 /// `svg` without `!important` on its `stroke-dasharray` declarations: librsvg
 /// ignores the whole declaration otherwise. The animated edges' rule (`9,5`)
-/// keeps it, as it would lose to a later rule without.
+/// keeps it, as it would lose to a later rule without. So does a value with a
+/// backslash (`style A stroke-dasharray:9\,5` leaves `9\ !important`, as in
+/// mermaid): it is no valid pattern, and shortened, it would escape the `;`.
 fn plain_dash_arrays(svg: &str) -> String {
     const NAME: &str = "stroke-dasharray:";
     let mut out = String::with_capacity(svg.len());
@@ -110,7 +112,7 @@ fn plain_dash_arrays(svg: &str) -> String {
         let end = tail.find([';', '}', '"', '<']).unwrap_or(tail.len());
         let value = &tail[..end];
         match value.trim_end().strip_suffix("!important") {
-            Some(v) if v != "9,5" => out.push_str(v.trim_end()),
+            Some(v) if v != "9,5" && !v.contains('\\') => out.push_str(v.trim_end()),
             _ => out.push_str(value),
         }
         rest = &tail[end..];
@@ -3870,6 +3872,12 @@ mod tests {
         assert!(render_to_svg(src)
             .unwrap()
             .contains("stroke-dasharray:5 5 !important"));
+        let svg =
+            for_librsvg("flowchart TD\n A:::d\n classDef d stroke-dasharray:9\\,5,stroke:red");
+        assert!(svg.contains("style=\"stroke-dasharray:9,5;stroke:red !important\""));
+        // No escape in `style`: the declaration is broken, but not the next.
+        let svg = for_librsvg("flowchart TD\n A\n style A stroke-dasharray:9\\,5,stroke:red");
+        assert!(svg.contains("stroke-dasharray:9\\ !important;stroke:red !important"));
         let svg = for_librsvg(src);
         assert!(!svg.contains("stroke-dasharray:5 5 !important"));
         assert!(svg.contains("stroke-dasharray:5 5"));

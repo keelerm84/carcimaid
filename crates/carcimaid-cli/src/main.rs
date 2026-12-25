@@ -22,7 +22,8 @@ struct Cli {
     output: Option<PathBuf>,
 
     /// Write SVG that librsvg draws correctly, where mermaid's own does not
-    /// (journey, timeline and sankey labels, and some dashed lines).
+    /// (journey, C4, timeline and sankey labels, and some dashed lines).
+    /// Text icons in architecture diagrams are still missing.
     #[arg(long)]
     librsvg: bool,
 }

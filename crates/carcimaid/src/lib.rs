@@ -87,6 +87,9 @@ pub struct RenderOptions {
     /// `foreignObject`), timeline labels (no `dy` on the text as well as on
     /// its rows), sankey labels (a space instead of a line break before the
     /// value) and dash patterns (not `!important`).
+    ///
+    /// Text icons in architecture diagrams (`service a "Text"`) are still
+    /// `foreignObject`s, which librsvg does not draw.
     pub librsvg: bool,
 }
 
